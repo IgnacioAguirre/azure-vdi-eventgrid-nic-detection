@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and adjust.
+
+location            = "West Europe"
+resource_group_name = "rg-vdi-eventgrid-lab"
+name_prefix         = "vdi"
+
+vnet_address_space    = ["10.50.0.0/16"]
+subnet_address_prefix = "10.50.1.0/24"
+asg_name              = "asg-vdi-desktops"
+
+# Test VM (event source). Provide your own SSH public key.
+admin_username       = "azureadmin"
+admin_ssh_public_key = "ssh-rsa AAAA...replace-with-your-public-key... user@host"
+vm_size              = "Standard_B1s"
+
+# --- Event Grid filtering ---------------------------------------------------
+# Option 1: only deliver NIC-write events within resource_group_name.
+scope_to_resource_group = true
+
+# Option 2: also require the NIC name to start with this prefix. Empty = disabled.
+# NOTE: tag-based filtering is NOT supported at the Event Grid level.
+nic_name_prefix = ""

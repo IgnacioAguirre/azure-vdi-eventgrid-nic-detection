@@ -1,0 +1,19 @@
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Variable files may contain secrets (SSH keys, etc.)
+*.tfvars
+!*.tfvars.example
+
+# Plan output
+*.tfplan
+tfplan.txt
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
