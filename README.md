@@ -168,21 +168,6 @@ tolerate variable delay (Azure documents occasional spikes under load).
 
 ---
 
-## Environment-specific workarounds (Azure Policy)
-
-This subscription enforces strict governance policies that required workarounds:
-
-- **Shared-key storage auth forbidden** → `shared_access_key_enabled = false`,
-  `storage_use_azuread = true`, RBAC data-plane roles for the Terraform identity,
-  and **managed-identity delivery** for Event Grid.
-- **Public network access force-disabled on new storage accounts** → the events
-  storage account carries the tag `SecurityControl = Ignore`, which exempts it
-  from that policy so `public_network_access_enabled = true` is honored.
-- **VMs auto-assigned a system-assigned identity by policy** → the test VM uses
-  `lifecycle { ignore_changes = [identity] }` to avoid perpetual drift.
-
----
-
 ## Cleanup
 
 ```powershell
