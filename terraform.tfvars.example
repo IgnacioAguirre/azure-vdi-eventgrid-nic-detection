@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars and adjust.
 
-location            = "West Europe"
+location            = "swedencentral"
 resource_group_name = "rg-vdi-eventgrid-lab"
 name_prefix         = "vdi"
 
