@@ -104,7 +104,7 @@ if ($Tags) { $tagArgs = @('--tags') + ($Tags.GetEnumerator() | ForEach-Object { 
 for ($i = 1; $i -le $Count; $i++) {
     $name = "$NamePrefix-$runStamp-{0:D2}" -f $i
     $state = az network nic create -g $ResourceGroup -n $name --subnet $subnetId @tagArgs --query 'NewNIC.provisioningState' -o tsv
-    $created += [pscustomobject]@{ Name = $name; CreatedAt = Get-Date; Captured = $false; EventTime = $null; CapturedAt = $null }
+    $created += [pscustomobject]@{ Name = $name; CreatedAt = Get-Date; Captured = $false; EventTime = $null; InsertionTime = $null; CapturedAt = $null }
     Write-Host ("  [{0}/{1}] {2} -> {3}" -f $i, $Count, $name, $state) -ForegroundColor Green
 }
 
@@ -127,9 +127,10 @@ while ((Get-Date) -lt $deadline -and ($created | Where-Object { -not $_.Captured
 
         $row = $created | Where-Object { $_.Name -eq $nicName -and -not $_.Captured } | Select-Object -First 1
         if ($row) {
-            $row.Captured   = $true
-            $row.EventTime  = [datetime]$evt.eventTime
-            $row.CapturedAt = Get-Date
+            $row.Captured      = $true
+            $row.EventTime     = [datetime]$evt.eventTime        # when the operation happened (Activity Log)
+            $row.InsertionTime = [datetime]$m.insertionTime      # when Event Grid wrote it to the queue
+            $row.CapturedAt    = Get-Date                        # when this script peeked it (poll-dependent)
             Write-Host ("  captured: {0}" -f $nicName) -ForegroundColor Yellow
         }
     }
@@ -147,33 +148,42 @@ if ($events.Count -eq 0) {
         Write-Host ''
         Write-Host "-- $nicName" -ForegroundColor White
         [pscustomobject]@{
-            eventType     = $e.eventType
-            eventTimeUtc  = ([datetime]$e.eventTime).ToUniversalTime().ToString('u')
-            operationName = $e.data.operationName
-            method        = $e.data.httpRequest.method
-            status        = $e.data.status
-            caller        = $e.data.claims.name
-            resourceUri   = $e.data.resourceUri
+            eventType      = $e.eventType
+            eventTimeUtc   = ([datetime]$e.eventTime).ToUniversalTime().ToString('u')
+            operationName  = $e.data.operationName
+            method         = $e.data.httpRequest.method
+            status         = $e.data.status
+            caller         = $e.data.claims.name
+            resourceUri    = $e.data.resourceUri
         } | Format-List
     }
 }
 
 # --- 6. Latency summary --------------------------------------------------------
+# EventGridSec = insertionTime - eventTime: the poll-independent time for Event
+#   Grid to ingest the operation and write it to the queue (dominated by the
+#   Activity Log -> Event Grid ingestion leg). This is the number to look at if
+#   you care about Event Grid pickup speed.
+# EndToEndSec  = peek - nic create return: includes this script's poll interval
+#   and is only an upper-bound wall-clock reference.
 Write-Section 'Latency summary'
 $summary = $created | ForEach-Object {
     [pscustomobject]@{
-        NIC       = $_.Name
-        Captured  = $_.Captured
-        LatencySec = if ($_.Captured) { [math]::Round((($_.CapturedAt - $_.CreatedAt)).TotalSeconds, 1) } else { $null }
+        NIC          = $_.Name
+        Captured     = $_.Captured
+        EventGridSec = if ($_.Captured -and $_.InsertionTime -and $_.EventTime) {
+            [math]::Round(($_.InsertionTime.ToUniversalTime() - $_.EventTime.ToUniversalTime()).TotalSeconds, 1)
+        } else { $null }
+        EndToEndSec  = if ($_.Captured) { [math]::Round(($_.CapturedAt - $_.CreatedAt).TotalSeconds, 1) } else { $null }
     }
 }
 $summary | Format-Table -AutoSize
 
-$latencies = $summary | Where-Object { $_.Captured } | Select-Object -ExpandProperty LatencySec
-if ($latencies) {
-    $stats = $latencies | Measure-Object -Minimum -Maximum -Average
-    Write-Host ("Captured {0}/{1}  |  min={2:N1}s  max={3:N1}s  avg={4:N1}s" -f `
-        $latencies.Count, $created.Count, $stats.Minimum, $stats.Maximum, $stats.Average) -ForegroundColor Cyan
+$eg = $summary | Where-Object { $null -ne $_.EventGridSec } | Select-Object -ExpandProperty EventGridSec
+if ($eg) {
+    $stats = $eg | Measure-Object -Minimum -Maximum -Average
+    Write-Host ("Event Grid ingestion (eventTime -> queue): captured {0}/{1}  |  min={2:N1}s  max={3:N1}s  avg={4:N1}s" -f `
+        $eg.Count, $created.Count, $stats.Minimum, $stats.Maximum, $stats.Average) -ForegroundColor Cyan
 } else {
     Write-Host "No events captured within ${TimeoutSeconds}s." -ForegroundColor Red
 }
